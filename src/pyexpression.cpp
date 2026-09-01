@@ -316,14 +316,17 @@ std::unique_ptr<DuckDBPyExpression> DuckDBPyExpression::ColumnExpression(const n
 			return StarExpression();
 		}
 
-		auto qualified_name = QualifiedName::Parse(column_name);
-		if (!qualified_name.Catalog().empty()) {
-			column_names.push_back(qualified_name.Catalog());
-		}
-		if (!qualified_name.Schema().empty()) {
-			column_names.push_back(qualified_name.Schema());
-		}
-		column_names.push_back(qualified_name.Name());
+		// Treat single-arg form as a literal column name (escaped) so dotted
+		// identifiers like "b.a" resolve to a single column reference. Previously
+		// QualifiedName::Parse would split on every '.', producing a multi-part
+		// column ref and a Binder error when the schema prefix wasn't an actual
+		// table in scope (duckdb/duckdb-python#46).
+		//
+		// Users wanting an explicit schema.column or catalog.schema.column
+		// reference should use the multi-arg form:
+		//   ColumnExpression("schema", "table")        -> schema.table
+		//   ColumnExpression("catalog", "schema", "t") -> catalog.schema.t
+		column_names.push_back(Identifier(column_name));
 	} else {
 		for (auto part : names) { // nanobind args iteration yields temporary handles; bind by value (cheap handle)
 			column_names.push_back(Identifier(nb::cast<std::string>(part)));
