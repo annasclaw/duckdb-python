@@ -539,8 +539,17 @@ private:
 
 template <typename T>
 static bool ModuleIsLoaded() {
-	auto dict = nb::cast<nb::dict>(nb::module_::import_("sys").attr("modules"));
-	return dict.contains(nb::str(T::Name));
+	// sys.modules can be a Mapping that is not a dict: a proxy such as temporalio workflow
+	// sandbox _ThreadLocalSysModules, or a mapping replaced by the embedding application.
+	// cast<nb::dict> rejects those with std::bad_cast, so read it as a generic object and test
+	// containment through the mapping protocol instead.
+	auto modules = nb::module_::import_("sys").attr("modules");
+	auto name = nb::str(T::Name);
+	int contains = PySequence_Contains(modules.ptr(), name.ptr());
+	if (contains < 0) {
+		throw nb::python_error();
+	}
+	return contains == 1;
 }
 
 } // namespace duckdb
